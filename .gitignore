@@ -1,0 +1,18 @@
+# Виртуальное окружение
+venv/
+env/
+__pycache__/
+*.pyc
+
+# Файлы с секретами
+.env
+*.log
+
+# Директории с данными 
+events/
+logs/
+config/
+
+*~
+.DS_Store
+nul

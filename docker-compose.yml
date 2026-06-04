@@ -1,0 +1,77 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: carplates_postgres
+    profiles: ["pacs"]               # запускается только при профиле pacs
+    environment:
+      POSTGRES_USER: ${PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
+      POSTGRES_DB: ${PG_DATABASE:-carplates}
+      TZ: ${TZ:-Europe/Moscow}
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - carplates_data:/var/lib/postgresql/data
+      - ./init_db.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - carplates_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: carplates_api
+    profiles: ["pacs"]               # запускается только при профиле pacs
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    ports:
+      - "${API_PORT:-5000}:5000"
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - plates_images:/app/plates
+      - ./logs:/app/logs
+    networks:
+      - carplates_network
+    restart: unless-stopped
+
+  core:
+    build:
+      context: .
+      dockerfile: Dockerfile.core
+    container_name: carplates_core
+    # профиль не указан → запускается всегда
+    environment:
+      - TZ=${TZ:-Europe/Moscow}
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false               # не ждём postgres, если его нет
+    volumes:
+      - plates_images:/app/plates
+      - ./logs:/app/logs
+      - ./config:/app/config
+    networks:
+      - carplates_network
+    restart: unless-stopped
+
+networks:
+  carplates_network:
+    driver: bridge
+
+volumes:
+  carplates_data:
+  plates_images:

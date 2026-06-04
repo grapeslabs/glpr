@@ -1,0 +1,53 @@
+FROM python:3.12
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    libgl1 libglib2.0-0 libsm6 libxext6 libxrender-dev libgomp1 libglx-mesa0 git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+
+# Удаляем из requirements.txt строки с torch, ultralytics
+RUN grep -Ev 'torch|ultralytics' requirements.txt > /tmp/requirements_filtered.txt && \
+    pip install --no-cache-dir -r /tmp/requirements_filtered.txt
+
+# Установка CPU-версии PyTorch (обязательно с отдельного индекса)
+RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+# Установка ultralytics без зависимостей
+RUN pip install --no-cache-dir --no-deps ultralytics
+
+# Установка всех остальных зависимостей с указанием CPU-индекса для torch/torchvision
+# Это предотвращает скачивание CUDA-версий
+RUN pip install --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    matplotlib>=3.3.0 \
+    opencv-python-headless>=4.6.0 \
+    pillow>=7.1.2 \
+    pyyaml>=5.3.1 \
+    requests>=2.23.0 \
+    scipy>=1.4.1 \
+    tqdm>=4.64.0 \
+    psutil \
+    py-cpuinfo \
+    python-bidi \
+    numpy \
+    Pillow \
+    fire \
+    seaborn \
+    pandas
+
+RUN pip install --no-cache-dir psycopg2-binary
+
+COPY main.py .
+COPY libs/ ./libs/
+COPY modes/ ./modes/
+COPY model/ ./model/
+COPY .env .
+
+RUN mkdir -p logs
+
+ENV CUDA_VISIBLE_DEVICES=""
+
+CMD ["python", "main.py"]

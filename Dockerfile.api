@@ -1,0 +1,65 @@
+FROM python:3.12
+
+WORKDIR /app
+
+# Установка системных библиотек для OpenCV
+RUN apt-get update && apt-get install -y \
+    libgl1 \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    libgomp1 \
+    libglx-mesa0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Копируем requirements.txt
+COPY requirements.txt .
+
+# КРИТИЧНО: Удаляем ML-зависимости из установки, чтобы не тянули CUDA
+RUN grep -v 'torch\|ultralytics\|nvidia\|cuda\|triton' requirements.txt > /tmp/requirements_filtered.txt && \
+    pip install --no-cache-dir -r /tmp/requirements_filtered.txt
+
+# Установка CPU-версии PyTorch (обязательно до ultralytics)
+RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+# Установка ultralytics без зависимостей (чтобы не переустанавливали torch)
+RUN pip install --no-cache-dir --no-deps ultralytics
+
+# Ручная установка всех runtime-зависимостей для ultralytics
+# --extra-index-url гарантирует, что torch не будет переустановлен с CUDA
+RUN pip install --no-cache-dir \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    matplotlib>=3.3.0 \
+    opencv-python-headless>=4.6.0 \
+    pillow>=7.1.2 \
+    pyyaml>=5.3.1 \
+    requests>=2.23.0 \
+    scipy>=1.4.1 \
+    tqdm>=4.64.0 \
+    psutil \
+    py-cpuinfo \
+    python-bidi \
+    numpy \
+    Pillow \
+    fire \
+    seaborn \
+    pandas
+
+# Установка дополнительных зависимостей для API (flask и т.д.)
+RUN pip install --no-cache-dir \
+    flask \
+    flask-cors \
+    psycopg2-binary \
+    gunicorn
+
+# Копирование приложения
+COPY api_manager.py .
+COPY libs/ ./libs/
+COPY modes/ ./modes/
+COPY init_db.sql .
+COPY .env .
+
+EXPOSE 5000
+
+CMD ["python", "api_manager.py"]

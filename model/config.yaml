@@ -1,0 +1,7 @@
+path: ./data
+train: val/images
+val: val/images
+
+# Classes
+names: 
+  0: car_plate
