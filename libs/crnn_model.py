@@ -1,10 +1,19 @@
+import os
+
 import numpy as np
 import cv2
 import torch
 import torch.nn as nn
 from PIL import Image
 from torchvision import transforms
+
 from libs.loglib import capture_message
+
+torch.backends.mkldnn.enabled = False  # отключить если нужно
+os.environ["NNPACK_ENABLE"] = "0"
+torch._C._set_nnpack_enabled(False)
+torch.set_num_threads(1)
+
 
 IMG_HEIGHT = 32
 IMG_WIDTH = 128

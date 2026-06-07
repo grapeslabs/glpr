@@ -299,6 +299,14 @@ class Logger:
             sys.stderr.write(f"Failed to write log to {self.log_file}: {e}\n")
             sys.stderr.write(line)
 
+    def _write_console(self, level: str, message: str, filename: str):
+        """Потокобезопасная запись в консоль"""
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        line = f"{timestamp} - {filename} - {level.upper()} - {message}"
+
+        with self._local_lock:
+            print(line, flush=True)
+
     def _retry_worker(self):
         """Фоновый поток для повторных попыток отправки"""
         while not self._stop_retry.is_set():
@@ -371,7 +379,7 @@ class Logger:
                 )
                 time.sleep(self.retry_interval)
 
-    def log(self, level: str, message: str, filename: str, **kwargs):
+    def log(self, level: str, message: str, filename: str, console: bool = False, **kwargs):
         """Основной метод логирования с повторными попытками"""
         tags = kwargs.get("tags")
         extras = kwargs.get("extras")
@@ -380,6 +388,10 @@ class Logger:
         self._write_local(
             level, message, filename, is_fallback=False, tags=tags, extras=extras
         )
+
+        # Потокобезопасный вывод в консоль (опционально)
+        if console:
+            self._write_console(level, message, filename)
 
         # Если LOCAL режим - только файл, выходим
         if self.logging_type == "local":
@@ -417,14 +429,14 @@ class Logger:
 _logger = Logger()
 
 
-def capture_message(level: str, message: str, **kwargs):
+def capture_message(level: str, message: str, console: bool = False, **kwargs):
     """Основная функция логирования"""
     frame = inspect.currentframe()
     caller_frame = frame.f_back if frame else None
     filename = caller_frame.f_code.co_filename if caller_frame and caller_frame.f_code else "<unknown>"
     filename = os.path.basename(filename)
 
-    _logger.log(level, message, filename, **kwargs)
+    _logger.log(level, message, filename, console=console, **kwargs)
 
 
 def shutdown():

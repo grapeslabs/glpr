@@ -49,5 +49,6 @@ COPY .env .
 RUN mkdir -p logs
 
 ENV CUDA_VISIBLE_DEVICES=""
+ENV OPENCV_IO_ENABLE_OPENCL="0"
 
 CMD ["python", "main.py"]

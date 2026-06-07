@@ -176,8 +176,8 @@ class CameraProcessor(threading.Thread):
             capture_message(
                 "info", f"Камера {self.cam_id}: попытка открыть поток {self.stream_url}"
             )
-            self.cap = VideoCapture(self.stream_url)
-            capture_message("info", f"Камера {self.cam_id}: поток открыт")
+            self.cap = VideoCapture(self.stream_url, namestream=self.name)
+            capture_message("info", f"Камера {self.name}: поток открыт")
 
             while self._running and not self.stop_event.is_set():
                 frame = self.cap.read()

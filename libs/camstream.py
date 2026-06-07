@@ -5,6 +5,7 @@ from threading import Lock, Thread
 from time import sleep
 from datetime import datetime as dt
 from typing import Generator
+import uuid
 
 os.environ['OPENCV_LOG_LEVEL'] = 'ERROR'  # или 'SILENT'
 os.environ["OPENCV_FFMPEG_LOGLEVEL"] = "quiet"  # или "fatal", "error"
@@ -43,10 +44,12 @@ class VideoCapture:
             self.newframe = True
             self.lock = Lock()
 
+            self.thread_name = uuid.uuid4().hex
+            
             # Запуск потока чтения
             self.thread = Thread(
                 target=self._reader,
-                name=f"VideoReader_{namestream}",
+                name=f"VideoReader_{self.thread_name}",
                 daemon=True
             )
             self.thread.start()
@@ -62,34 +65,48 @@ class VideoCapture:
         """Версия с ограничением максимальной задержки (не более 60 сек)"""
         max_attempts = 10
         base_delay = 10
-        max_delay = 60
+        max_delay = 20
+        first_attempt_failed = False  # Флаг, что первая попытка не удалась
 
         for attempt in range(1, max_attempts + 1):
+            wait_time = min(base_delay * attempt, max_delay)
+            
             try:
+                print(f"[{self.namestream}] Попытка {attempt}/{max_attempts} подключения к {self.name}", flush=True)
+                
                 self.cap = cv2.VideoCapture(self.name, cv2.CAP_FFMPEG)
                 self.cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 15000)
 
                 if self.cap.isOpened():
+                    if attempt != 1:
+                        print(f"[{self.namestream}] Успешно открыт с попытки {attempt}!", flush=True)
                     return
 
                 self.cap.release()
+                print(f"[{self.namestream}] Попытка {attempt} не удалась: видеопоток не открылся", flush=True)
+                
+                # Если первая попытка не удалась - устанавливаем флаг и выводим информацию о камере
+                if attempt == 1 and not first_attempt_failed:
+                    first_attempt_failed = True
+                    print(f"[{self.namestream}] Имя потока: {self.namestream} | URL/устройство: {self.name}", flush=True)
 
             except Exception as e:
-                print(f"Attempt {attempt} failed: {e}")
+                print(f"[{self.namestream}] Попытка {attempt} ошибка: {e}", flush=True)
+                
+                # Если первая попытка с ошибкой - выводим информацию о камере
+                if attempt == 1 and not first_attempt_failed:
+                    first_attempt_failed = True
+                    print(f"[{self.namestream}] Имя потока: {self.namestream} | URL/устройство: {self.name}", flush=True)
 
-            sleep(min(base_delay * attempt, max_delay))
+            if attempt < max_attempts:
+                print(f"[{self.namestream}] Жду {wait_time} сек перед следующей попыткой...", flush=True)
+                sleep(wait_time)
 
+        # Все попытки исчерпаны
+        print(f"[{self.namestream}] КРИТИЧЕСКАЯ ОШИБКА: НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ ПОСЛЕ {max_attempts} ПОПЫТОК", flush=True)
+
+        
         raise RuntimeError(f"Failed to open video stream after {max_attempts} attempts")
-
-    '''
-    def _init_video_capture(self):
-        """Отдельный метод для инициализации видеозахвата"""
-        self.cap = cv2.VideoCapture(self.name)
-        self.cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 15000)
-
-        if not self.cap.isOpened():
-            raise RuntimeError(f"Не удалось открыть видеопоток {self.name}")
-    '''
 
     def _process_first_frame(self):
         """Обработка первого кадра"""

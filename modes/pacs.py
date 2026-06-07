@@ -11,7 +11,6 @@ import atexit
 import os
 import signal
 import sys
-from typing import Optional
 
 from libs.loglib import capture_message, shutdown
 from libs.plate import RussianPlateRecognizer
@@ -36,7 +35,8 @@ os.makedirs(CROPS_DIR, exist_ok=True)
 _last_events = {}
 _last_events_lock = threading.Lock()
 
-
+os.environ['YOLO_CONFIG_DIR'] = '/app/config/ultralytics'
+os.makedirs(os.environ['YOLO_CONFIG_DIR'], exist_ok=True)
 
 # ==============================================================================
 # ПОТОК КАМЕРЫ
@@ -57,19 +57,27 @@ def camera_worker(
         capture_message("error", f"Камера {cam_id}: нет url")
         return
 
-    capture_message("info", f"Запуск камеры {cam_id} ({'въезд' if entrance else 'выезд'}): {cam_url}")
+    capture_message("info", f"Запуск камеры {cam_id} ({'въезд' if entrance else 'выезд'}): {cam_url}", console=True)
     cap = camstream.VideoCapture(cam_url)
+    
+    frame_count = 0
+    recognize_count = 0
 
     while not stop_event.is_set():
         frame = cap.read()
         if frame is None:
             time.sleep(1)
             continue
-
+        
+        frame_count += 1        
+        if frame_count % 30 == 0:  # Каждые 10 кадров
+            print(f"Камера {cam_id}: получено кадров: {frame_count}, распознано: {recognize_count}")
+        
         try:
             img, plate_dict, plate_img = recognizer.recognize(frame)
+            recognize_count += 1
         except Exception as e:
-            capture_message("error", f"Камера {cam_id} ошибка распознавания: {e}")
+            capture_message("error", f"Камера {cam_id} ошибка распознавания: {e}", console=True)
             continue
 
         plate_number = plate_dict.get("value")
@@ -117,7 +125,7 @@ def camera_worker(
                 
 
             except Exception as e:
-                capture_message("error", f"Камера {cam_id} ошибка сохранения файлов: {e}")
+                capture_message("error", f"Камера {cam_id} ошибка сохранения файлов: {e}", console=True)
                 continue
             
             db.save_plate_event(
@@ -129,7 +137,7 @@ def camera_worker(
                 user_id=user_id,
                 is_authorized=is_authorized,
             )
-            capture_message("info", f"Камера {cam_id}: событие сохранено в БД ({plate_number}, authorized={is_authorized})")
+            capture_message("info", f"Камера {cam_id}: событие сохранено в БД ({plate_number}, authorized={is_authorized})", console=True)
         except Exception as e:
             capture_message("error", f"Камера {cam_id} ошибка сохранения в БД: {e}")
 
@@ -172,7 +180,7 @@ def camera_polling_thread(
                     t.start()
                     with cameras_lock:
                         cameras_dict[cam_id] = {"thread": t, "stop": stop, "config": cam_config}
-                    capture_message("info", f"Добавлена камера: {cam_id}")
+                    capture_message("info", f"Добавлена камера: {cam_id}", console=True)
 
             removed_cam_ids = existing_cam_ids - current_cam_ids
             for cam_id in removed_cam_ids:
@@ -180,7 +188,7 @@ def camera_polling_thread(
                     cam_state = cameras_dict.pop(cam_id, None)
                 if cam_state:
                     cam_state["stop"].set()
-                    capture_message("info", f"Удалена камера: {cam_id}")
+                    capture_message("info", f"Удалена камера: {cam_id}", console=True)
 
             for cam_id in existing_cam_ids & current_cam_ids:
                 cam_config = next((c for c in rows if c["cam_id"] == cam_id), None)
@@ -189,10 +197,10 @@ def camera_polling_thread(
                         cam_state = cameras_dict.pop(cam_id, None)
                     if cam_state:
                         cam_state["stop"].set()
-                        capture_message("info", f"Камера приостановлена: {cam_id}")
+                        capture_message("info", f"Камера приостановлена: {cam_id}", console=True)
 
         except Exception as e:
-            capture_message("error", f"Ошибка в camera_polling_thread: {e}")
+            capture_message("error", f"Ошибка в camera_polling_thread: {e}", console=True)
 
         time.sleep(CAMERA_POLL_INTERVAL)
 
@@ -208,7 +216,7 @@ def run():
         db = CarplatesDB()
         capture_message("info", "База данных PostgreSQL инициализирована")
     except Exception as e:
-        capture_message("error", f"Ошибка инициализации БД: {e}", force_sentry=True)
+        capture_message("error", f"Ошибка инициализации БД: {e}", force_sentry=True, console=True)
         return
 
     recognizer = RussianPlateRecognizer(MODEL_PATH)
@@ -223,8 +231,8 @@ def run():
         daemon=True,
     )
     poll_thread.start()
-    capture_message("info", "Поток camera_polling_thread запущен")
-    capture_message("info", "Приложение запущено в режиме PACS")
+    capture_message("info", "Поток camera_polling_thread запущен", console=True)
+    capture_message("info", "Приложение запущено в режиме PACS", console=True)
 
     def shutdown_handler(signum=None, frame=None):
         capture_message("info", "Завершение...")

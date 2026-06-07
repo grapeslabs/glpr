@@ -227,8 +227,6 @@ class RussianPlateRecognizer:
             x1, y1, x2, y2, score, class_id = detection
             x1, y1, x2, y2 = map(int, (x1, y1, x2, y2))
 
-            cv2.rectangle(img, (x1, y1), (x2, y2), (0, 0, 255), 2)
-
             if score > confidence_threshold:
                 plate = img[y1:y2, x1:x2]
                 plate = self.deskew_plate(plate)
