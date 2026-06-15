@@ -21,7 +21,7 @@ atexit.register(shutdown)
 
 MODEL_PATH = os.getenv("MODEL_PATH", "model/best.pt")
 CAMERA_POLL_INTERVAL = int(os.getenv("CAMERA_POLL_INTERVAL", "10"))
-DEDUP_INTERVAL = int(os.getenv("DEDUP_INTERVAL", "15"))
+DEDUP_INTERVAL = int(os.getenv("DEDUP_INTERVAL", "10"))
 SAVE_FRAME = os.getenv("SAVE_FRAME", "false").lower() == "true"
 SAVE_CROP = os.getenv("SAVE_CROP", "false").lower() == "true"
 
@@ -29,11 +29,15 @@ EVENTS_DIR = "events"
 FRAMES_DIR = os.path.join(EVENTS_DIR, "frames")
 CROPS_DIR = os.path.join(EVENTS_DIR, "crops")
 
+RECONNECT_DELAY = 600
+
 os.makedirs(FRAMES_DIR, exist_ok=True)
 os.makedirs(CROPS_DIR, exist_ok=True)
 
 _last_events = {}
 _last_events_lock = threading.Lock()
+DEDUP_CLEANUP_INTERVAL = 1800  # 30 минут в секундах
+_last_cleanup_time = 0
 
 os.environ['YOLO_CONFIG_DIR'] = '/app/config/ultralytics'
 os.makedirs(os.environ['YOLO_CONFIG_DIR'], exist_ok=True)
@@ -57,8 +61,21 @@ def camera_worker(
         capture_message("error", f"Камера {cam_id}: нет url")
         return
 
-    capture_message("info", f"Запуск камеры {cam_id} ({'въезд' if entrance else 'выезд'}): {cam_url}", console=True)
-    cap = camstream.VideoCapture(cam_url)
+    capture_message("info", f"Запуск камеры {cam_id}: {cam_url}", console=True)
+    cap = None
+    while not stop_event.is_set():
+        try:
+            cap = camstream.VideoCapture(cam_url)
+            break 
+        except Exception as e:
+            capture_message("error", f"Камера {cam_id}: не удалось подключиться: {e}")
+            for _ in range(RECONNECT_DELAY):
+                if stop_event.is_set():
+                    return
+                time.sleep(1)
+
+    if cap is None:
+        return
     
     frame_count = 0
     recognize_count = 0
@@ -149,6 +166,26 @@ def camera_worker(
 
 
 # ==============================================================================
+# ОЧИСТКА СТАРЫХ ЗАПИСЕЙ ДЕДУПЛИКАЦИИ
+# ==============================================================================
+
+def _cleanup_old_events():
+    """Удаляет из _last_events записи старше DEDUP_CLEANUP_INTERVAL"""
+    global _last_cleanup_time
+    now = time.time()
+    if now - _last_cleanup_time < DEDUP_CLEANUP_INTERVAL:
+        return
+    _last_cleanup_time = now
+    cutoff = now - DEDUP_CLEANUP_INTERVAL
+    with _last_events_lock:
+        old_keys = [k for k, v in _last_events.items() if v < cutoff]
+        for k in old_keys:
+            del _last_events[k]
+        if old_keys:
+            capture_message("debug", f"Очищено {len(old_keys)} старых записей дедупликации")
+
+
+# ==============================================================================
 # ОПРОС БД НА ИЗМЕНЕНИЕ КАМЕР
 # ==============================================================================
 
@@ -202,6 +239,7 @@ def camera_polling_thread(
         except Exception as e:
             capture_message("error", f"Ошибка в camera_polling_thread: {e}", console=True)
 
+        _cleanup_old_events()
         time.sleep(CAMERA_POLL_INTERVAL)
 
 

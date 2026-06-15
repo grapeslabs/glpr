@@ -44,7 +44,7 @@ class RussianPlateRecognizer:
 
         try:
             capture_message("info", "Инициализация очереди...")
-            queue_size = 5
+            queue_size = 1
             threshold = 3
             self.queue = Queue(queue_size=queue_size, threshold=threshold)
             capture_message("info", f"Очередь успешно инициализирована: размер={queue_size}, порог={threshold}")
