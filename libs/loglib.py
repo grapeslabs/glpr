@@ -177,14 +177,7 @@ class Logger:
         self._register_signal_handlers()
 
     def _register_signal_handlers(self):
-        """Регистрация обработчиков сигналов для корректного завершения"""
-        def signal_handler(signum, frame):
-            self._save_buffered_messages()
-            self.close()
-            sys.exit(0)
-        
-        signal.signal(signal.SIGINT, signal_handler)
-        signal.signal(signal.SIGTERM, signal_handler)
+        """Регистрация обработчиков атвит для корректного завершения"""
         atexit.register(self._save_buffered_messages)
 
     def _get_buffer_file_path(self) -> Path:

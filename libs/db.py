@@ -341,9 +341,6 @@ class CarplatesDB:
                 CarplatesDB._connection_pool.closeall()
                 CarplatesDB._connection_pool = None
 
-    def __del__(self):
-        self.close_all_connections()
-
     # ========================= CARS =========================
     def add_car(self, plate: str, description: str, user_id: str) -> bool:
         """Добавляет или обновляет автомобиль (по уникальной паре plate + user_id)"""

@@ -216,7 +216,7 @@ def camera_create():
         return make_response(False, message="Invalid JSON", status_code=400)
 
     stream_info = data.get("stream_info", {})
-    recognition_grz = data.get("recognition_plate", {})
+    recognition_grz = data.get("recognition_grz", data.get("recognition_plate", {}))
     user_id = data.get("user_id")
 
     cam_id = stream_info.get("id") or data.get("cam_id")
@@ -310,8 +310,14 @@ def get_events():
         return make_response(False, message="Database not available", status_code=500)
     user_id = request.args.get("user_id")
     cam_id = request.args.get("cam_id")
-    limit = int(request.args.get("limit", 100))
-    offset = int(request.args.get("offset", 0))
+    try:
+        limit = int(request.args.get("limit", 100))
+    except (ValueError, TypeError):
+        limit = 100
+    try:
+        offset = int(request.args.get("offset", 0))
+    except (ValueError, TypeError):
+        offset = 0
 
     if DEBUG_MODE:
         capture_message("debug", f"get_events: user_id={user_id}, cam_id={cam_id}, limit={limit}, offset={offset}")

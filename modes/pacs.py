@@ -55,7 +55,7 @@ def camera_worker(
     cam_id = cam_info["cam_id"]
     cam_url = cam_info["stream_to_parse"]
     user_id = cam_info.get("user_id", "1")
-    entrance = cam_info.get("entrance", 1)
+    confidence_threshold = cam_info.get("threshold", 75) / 100.0
 
     if not cam_url:
         capture_message("error", f"Камера {cam_id}: нет url")
@@ -76,6 +76,11 @@ def camera_worker(
 
     if cap is None:
         return
+
+    if not cam_info.get("is_recognition", True):
+        capture_message("info", f"Камера {cam_id}: is_recognition отключен, поток останавливается", console=True)
+        cap.stop()
+        return
     
     frame_count = 0
     recognize_count = 0
@@ -87,11 +92,11 @@ def camera_worker(
             continue
         
         frame_count += 1        
-        if frame_count % 30 == 0:  # Каждые 10 кадров
+        if frame_count % 30 == 0:  # Каждые 30 кадров
             print(f"Камера {cam_id}: получено кадров: {frame_count}, распознано: {recognize_count}")
         
         try:
-            img, plate_dict, plate_img = recognizer.recognize(frame)
+            img, plate_dict, plate_img = recognizer.recognize(frame, confidence_threshold=confidence_threshold)
             recognize_count += 1
         except Exception as e:
             capture_message("error", f"Камера {cam_id} ошибка распознавания: {e}", console=True)
@@ -101,9 +106,6 @@ def camera_worker(
         if not plate_number:
             continue
 
-        plate_seen_time = plate_dict.get(
-            "last_seen", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        )
         capture_message("info", f"Камера {cam_id}: {plate_number}")
 
 
@@ -113,16 +115,19 @@ def camera_worker(
             capture_message("error", f"Камера {cam_id} ошибка проверки авторизации: {e}")
             is_authorized = False
 
-        event_code = 1 if is_authorized else 2
 
         now = time.time()
+        skip = False
         with _last_events_lock:
             last_time = _last_events.get(plate_number, 0)
             if now - last_time < DEDUP_INTERVAL:
-                capture_message("debug", f"Камера {cam_id}: дубль {plate_number}, пропуск (прошло {int(now - last_time)}с)")
-                time.sleep(0.5)
-                continue
-            _last_events[plate_number] = now
+                skip = True
+            else:
+                _last_events[plate_number] = now
+        if skip:
+            capture_message("debug", f"Камера {cam_id}: дубль {plate_number}, пропуск (прошло {int(now - last_time)}с)")
+            time.sleep(0.5)
+            continue
 
         try:
             
@@ -170,14 +175,15 @@ def camera_worker(
 # ==============================================================================
 
 def _cleanup_old_events():
-    """Удаляет из _last_events записи старше DEDUP_CLEANUP_INTERVAL"""
+    """Удаляет из _last_events записи старше DEDUP_CLEANUP_INTERVAL.
+    Потокобезопасна: проверка и обновление _last_cleanup_time выполняются внутри _last_events_lock."""
     global _last_cleanup_time
     now = time.time()
-    if now - _last_cleanup_time < DEDUP_CLEANUP_INTERVAL:
-        return
-    _last_cleanup_time = now
-    cutoff = now - DEDUP_CLEANUP_INTERVAL
     with _last_events_lock:
+        if now - _last_cleanup_time < DEDUP_CLEANUP_INTERVAL:
+            return
+        _last_cleanup_time = now
+        cutoff = now - DEDUP_CLEANUP_INTERVAL
         old_keys = [k for k, v in _last_events.items() if v < cutoff]
         for k in old_keys:
             del _last_events[k]
@@ -208,6 +214,9 @@ def camera_polling_thread(
             for cam_id in new_cam_ids:
                 cam_config = next((c for c in rows if c["cam_id"] == cam_id), None)
                 if cam_config and cam_config.get("status", "active") == "active":
+                    if not cam_config.get("is_recognition", True):
+                        capture_message("info", f"Камера {cam_id} не добавлена. is_recognition отключен", console=True)
+                        continue
                     stop = threading.Event()
                     t = threading.Thread(
                         target=camera_worker,
@@ -235,6 +244,12 @@ def camera_polling_thread(
                     if cam_state:
                         cam_state["stop"].set()
                         capture_message("info", f"Камера приостановлена: {cam_id}", console=True)
+                elif cam_config and not cam_config.get("is_recognition", True):
+                    with cameras_lock:
+                        cam_state = cameras_dict.pop(cam_id, None)
+                    if cam_state:
+                        cam_state["stop"].set()
+                        capture_message("info", f"Камера {cam_id} остановлена: is_recognition отключен", console=True)
 
         except Exception as e:
             capture_message("error", f"Ошибка в camera_polling_thread: {e}", console=True)
@@ -282,14 +297,13 @@ def run():
             db.close_all_connections()
         except Exception:
             pass
+        from libs.loglib import shutdown as loglib_shutdown
+        loglib_shutdown()
         sys.exit(0)
 
     signal.signal(signal.SIGINT, shutdown_handler)
     signal.signal(signal.SIGTERM, shutdown_handler)
     atexit.register(lambda: shutdown_handler())
 
-    try:
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        shutdown_handler()
+    while True:
+        time.sleep(1)

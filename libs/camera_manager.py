@@ -71,12 +71,12 @@ def queue_worker(q, stop_event, db):
             is_authorized = db.is_car_authorized(plate_text, user_id) if db else False
 
             db.save_plate_event(
-                plate_text,
-                camera_id,
-                img_b64,
-                plate_b64,
-                user_id,
-                is_authorized
+                plate_text=plate_text,
+                camera_id=camera_id,
+                img_b64=img_b64,
+                plate_b64=plate_b64,
+                user_id=user_id,
+                is_authorized=is_authorized,
             )
             if DEBUG_MODE:
                 capture_message("debug", f"queue_worker: событие сохранено в БД, is_authorized={is_authorized}")
@@ -107,7 +107,7 @@ def camera_polling_thread(db, cameras_dict, cameras_lock, stop_event, shared_que
                 cam_config = next(
                     (c for c in current_cameras if c["cam_id"] == cam_id), None
                 )
-                if cam_config and cam_config.get("status") == "active":
+                if cam_config and cam_config.get("status") == "active" and cam_config.get("is_recognition", True):
                     processor = CameraProcessor(
                         cam_config, db, shared_queue, stop_event
                     )
@@ -134,6 +134,12 @@ def camera_polling_thread(db, cameras_dict, cameras_lock, stop_event, shared_que
                     if processor:
                         processor.stop()
                         capture_message("info", f"Камера приостановлена: {cam_id}")
+                elif cam_config and not cam_config.get("is_recognition", True):
+                    with cameras_lock:
+                        processor = cameras_dict.pop(cam_id, None)
+                    if processor:
+                        processor.stop()
+                        capture_message("info", f"Камера {cam_id} остановлена: is_recognition отключен")
 
         except Exception as e:
             capture_message("error", f"Ошибка в camera_polling_thread: {e}")
@@ -154,11 +160,12 @@ class CameraProcessor(threading.Thread):
         self.shared_queue = shared_queue
         self.stop_event = stop_event
         self._running = False
+        self.cap = None
 
         self.resize = camera_config.get("resize", 1.0)
         self.timedelay = camera_config.get("timedelay", 333)
 
-        recog = camera_config.get("recognition_plate", {})
+        recog = camera_config.get("recognition_grz", {})
         self.recognition_threshold = recog.get("threshold", 75)
         self.recognition_zone = recog.get("zone")
 
@@ -225,7 +232,7 @@ class CameraProcessor(threading.Thread):
                         "error", f"Ошибка распознавания на камере {self.cam_id}: {e}"
                     )
 
-                time.sleep(self.timedelay)
+                time.sleep(self.timedelay / 1000.0)
 
         except Exception as e:
             capture_message("error", f"Ошибка в CameraProcessor {self.cam_id}: {e}")
@@ -235,10 +242,10 @@ class CameraProcessor(threading.Thread):
     def stop(self):
         """Остановка потока"""
         self._running = False
-        if self.cap:
+        if self.cap is not None:
             try:
                 self.cap.stop()
-            except:
+            except Exception:
                 pass
         capture_message("info", f"Камера {self.cam_id}: поток остановлен")
 

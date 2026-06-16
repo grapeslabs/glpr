@@ -16,6 +16,7 @@ class VideoCapture:
         # Инициализация всех атрибутов в начале
         self.thread = None
         self.stopped = False
+        self._stop_event = False
         self.cap = None
         self.frame = None
         self.q2 = None
@@ -198,20 +199,20 @@ class VideoCapture:
 
     def read(self):
         """Безопасное получение кадра"""
-        if not hasattr(self, 'frame') or self.frame is None:
-            return None
-
         with self.lock:
+            if self.frame is None:
+                return None
             if self.newframe:
                 self.newframe = False
-                return self.frame.copy()  # Возвращаем копию для безопасности
+                return self.frame.copy()
         return None
 
     def stop(self):
         """Безопасная остановка всех компонентов"""
-        if self.stopped:
+        if self._stop_event:
             return
 
+        self._stop_event = True
         self.stopped = True
 
         # Остановка потока
