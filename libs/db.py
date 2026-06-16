@@ -125,9 +125,9 @@ class CarplatesDB:
                     """
                     INSERT INTO recognized_plates
                         (plate_text, camera_id, user_id, is_authorized, image, plate, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, NOW())
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (plate_text, camera_id, user_id, is_authorized, img_b64, plate_b64),
+                    (plate_text, camera_id, user_id, is_authorized, img_b64, plate_b64, datetime.now()),
                 )
 
             if DEBUG_MODE:
@@ -261,12 +261,12 @@ class CarplatesDB:
                         threshold = EXCLUDED.threshold,
                         zone = EXCLUDED.zone,
                         status = EXCLUDED.status,
-                        updated_at = NOW()
+                        updated_at = %s
                 """, (
                     cam_id, name, stream_to_parse, user_id, description,
                     timedelay, resize, is_recognition, threshold,
                     json.dumps(zone) if zone is not None else None,
-                    status
+                    status, datetime.now()
                 ))
             if DEBUG_MODE:
                 capture_message("debug", "add_camera: камера успешно добавлена/обновлена")
@@ -299,8 +299,8 @@ class CarplatesDB:
             capture_message("debug", f"suspend_camera: cam_id={cam_id}")
         with self._get_cursor() as cursor:
             cursor.execute(
-                "UPDATE cameras SET status = 'inactive', updated_at = NOW() WHERE cam_id = %s",
-                (cam_id,)
+                "UPDATE cameras SET status = 'inactive', updated_at = %s WHERE cam_id = %s",
+                (datetime.now(), cam_id)
             )
             updated = cursor.rowcount > 0
             if DEBUG_MODE:
@@ -313,8 +313,8 @@ class CarplatesDB:
             capture_message("debug", f"resume_camera: cam_id={cam_id}")
         with self._get_cursor() as cursor:
             cursor.execute(
-                "UPDATE cameras SET status = 'active', updated_at = NOW() WHERE cam_id = %s",
-                (cam_id,)
+                "UPDATE cameras SET status = 'active', updated_at = %s WHERE cam_id = %s",
+                (datetime.now(), cam_id)
             )
             updated = cursor.rowcount > 0
             if DEBUG_MODE:
@@ -352,8 +352,8 @@ class CarplatesDB:
                     INSERT INTO cars (plate, description, user_id)
                     VALUES (%s, %s, %s)
                     ON CONFLICT (plate, user_id)
-                    DO UPDATE SET description = EXCLUDED.description, created_at = NOW()
-                """, (plate, description, user_id))
+                    DO UPDATE SET description = EXCLUDED.description, created_at = %s
+                """, (plate, description, user_id, datetime.now()))
             if DEBUG_MODE:
                 capture_message("debug", "add_car: успешно")
             return True
